@@ -3,10 +3,57 @@
   hosts: all
   vars:
     common_skip_dns_check: true
+    molecule_test: true
     hostname: converge_test_host
     ansible_managed: "Managed by Ansible — edits may be overwritten"
     wit_devmode: false # set for debugging, not required in tests
+
+    # wit.common
+    group_name: molecule_test
+    admin_email: "test@molecule.test"
+
+    common_apt_repositories:
+      - name: windsurf-stable
+        repo: "deb https://windsurf-stable.codeiumdata.com/wVxQEIWkwPUEAGf3/apt stable main"
+        key_url: "https://windsurf-stable.codeiumdata.com/wVxQEIWkwPUEAGf3/windsurf.gpg"
+        key_filename: "windsurf-stable.gpg"
+        filename: "windsurf"
+        update_cache: true
+        use_signed_by: true
+        key_dearmor: true
+
+    common_basic_packages_apt:
+      - apt-transport-https
+
+    common_basic_packages_apt_additional:
+      - windsurf
+
+    # Desktop packages are now handled by wit.thraelar role
+    # Override defaults if needed:
+    # thraelar_desktop_packages_ubuntu:
+    #   - chromium-browser
+    #   - firefox
+    #   - desktop-base
+
+    common_appimage_packages:
+      - url: https://github.com/nextcloud-releases/desktop/releases/download/v4.0.6/Nextcloud-4.0.6-x86_64.AppImage
+        checksum: "sha256:b21055326d64a8b70d9e361cc43ce1464760d40e2884457f316a658a2fd2fbda"
+        desktop_name: "Nextcloud Desktop"
+
+    common_deb_packages:
+      # Tabby Terminal https://github.com/Eugeny/tabby?tab=readme-ov-file
+      - url: https://github.com/Eugeny/tabby/releases/download/v1.0.230/tabby-1.0.230-linux-x64.deb
+        checksum: sha256:643c942000ce4b6bef7d15f8f3969eed0edf86d186db8bec0d144c9e502a9d09
+      # Obsidian
+      - url: https://github.com/obsidianmd/obsidian-releases/releases/download/v1.12.4/obsidian_1.12.4_amd64.deb
+        checksum: sha256:24f582c5d80327a3b926e95aa6a4926270f855e256ac44ba94fe4a1db820e045
+      #common_basic_pip_packages_ubuntu:
+
   tasks:
-    - name: "Include role under test"
-      include_role:
-        name: "{{ role_name | default('wit.ansible-tpl') }}"
+    - name: Include wit.common
+      ansible.builtin.include_role:
+        name: wit.common
+
+    - name: Include wit.thraelar
+      ansible.builtin.include_role:
+        name: wit.thraelar

@@ -1,11 +1,60 @@
 ---
 - name: Verify
   hosts: all
+  vars:
+    hostname: "molecule-instance"
   tasks:
-    - name: No-op verify
-      debug:
-        msg: "Verify step"
-    - name: Assert true
+    - name: Verify distribution support
       assert:
         that:
-          - true
+          - ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS', 'Debian']
+          - ansible_facts['distribution_major_version'] in ['22', '24', '12']
+        fail_msg: "Unsupported distribution: {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_major_version'] }}"
+        success_msg: "Distribution is supported: {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_major_version'] }}"
+
+    - name: Check if basic packages are installed
+      command: dpkg -s {{ item }}
+      register: package_check
+      changed_when: false
+      failed_when: false
+      loop: >-
+        {{
+          common_basic_packages_apt
+          | default(['net-tools', 'bash-completion', 'curl', 'wget', 'htop'])
+        }}
+
+    - name: Verify basic packages are installed
+      assert:
+        that:
+          - (package_check.results | map(attribute='rc') | list | max) == 0
+        fail_msg: >-
+          Required basic packages are not installed: {{
+            package_check.results
+            | selectattr('rc', 'ne', 0)
+            | map(attribute='item')
+            | list
+          }}
+        success_msg: "All basic packages are installed"
+
+    - name: Verify hostname is set (skip timezone check in molecule)
+      assert:
+        that:
+          - ansible_facts['hostname'] is defined
+          - ansible_facts['hostname'] != ""
+        fail_msg: "Hostname is not set correctly"
+        success_msg: "Hostname is set: {{ ansible_facts['hostname'] }}"
+
+    - name: Check if cron job exists when enabled
+      command: crontab -l
+      register: crontab_check
+      changed_when: false
+      failed_when: false
+      when: cron_power_down | default(false) | bool
+
+    - name: Verify cron job configuration when enabled
+      assert:
+        that:
+          - "'poweroff' in crontab_check.stdout"
+        fail_msg: "Power off cron job is not configured correctly"
+        success_msg: "Power off cron job is configured correctly"
+      when: cron_power_down | default(false) | bool

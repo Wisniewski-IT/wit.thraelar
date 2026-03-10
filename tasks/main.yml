@@ -1,8 +1,76 @@
 ---
-# tasks file for wit.
+# tasks file for wit.thraelar
 
 - name: Import DNS hostip check from wit.dnstools
   ansible.builtin.include_role:
     name: wit.dnstools
     tasks_from: checkhostip
   when: not (common_skip_dns_check | default(false) | bool)
+
+- name: Check if OS is supported by role
+  ansible.builtin.fail:
+    msg: "This role is only tested with Ubuntu and Pop!_OS version 22.x, and 24.x."
+  when: >
+    not (
+      (
+        ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS'] and
+        ansible_facts['distribution_major_version'] in ['22', '24']
+      )
+    )
+
+- name: Install desktop packages for Ubuntu/Pop!_OS
+  ansible.builtin.apt:
+    name: "{{ thraelar_desktop_packages_ubuntu }}"
+    state: present
+    update_cache: true
+  when: ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS']
+
+- name: Install desktop packages for Fedora
+  ansible.builtin.dnf:
+    name: "{{ thraelar_desktop_packages_fedora }}"
+    state: present
+    update_cache: true
+  when: ansible_facts['distribution'] == 'Fedora'
+
+- name: Update desktop database
+  ansible.builtin.command: update-desktop-database
+  when:
+    - thraelar_update_desktop_db | bool
+    - ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS']
+  changed_when: false
+
+- name: Update GTK icon cache
+  ansible.builtin.command: gtk-update-icon-cache
+  when:
+    - thraelar_enable_desktop_integration | bool
+    - ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS']
+  changed_when: false
+
+- name: Get desktop user passwd entry
+  vars:
+    thraelar_desktop_user_effective: "{{ thraelar_desktop_user | default(ansible_user, true) }}"
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ thraelar_desktop_user_effective }}"
+  when: thraelar_create_desktop_shortcuts | bool
+
+- name: Set desktop user home directory
+  vars:
+    thraelar_desktop_user_effective: "{{ thraelar_desktop_user | default(ansible_user, true) }}"
+  ansible.builtin.set_fact:
+    thraelar_desktop_user_home: "{{ ansible_facts.getent_passwd[thraelar_desktop_user_effective][4] }}"
+  when: thraelar_create_desktop_shortcuts | bool
+
+- name: Create desktop shortcuts directory
+  ansible.builtin.file:
+    path: "{{ thraelar_desktop_user_home }}/Desktop"
+    state: directory
+    mode: '0755'
+  when: thraelar_create_desktop_shortcuts | bool
+
+- name: Display desktop installation summary
+  ansible.builtin.debug:
+    msg: |
+      Desktop environment configured for {{ ansible_facts['distribution'] }}
+      Installed packages: {{ thraelar_desktop_packages_ubuntu | join(', ') }}
+      Desktop integration: {{ 'Enabled' if thraelar_enable_desktop_integration else 'Disabled' }}

@@ -1,2 +1,23 @@
 ---
-# defaults file for wit.
+# defaults file for wit.thraelar
+
+# Desktop packages for Ubuntu/Pop!_OS workstations
+thraelar_desktop_packages_ubuntu:
+  - firefox
+  - desktop-base
+  - xdg-utils
+  - libnotify-bin
+
+# Desktop packages for other distributions
+thraelar_desktop_packages_fedora: []
+
+# Enable desktop integration
+thraelar_enable_desktop_integration: true
+
+# Update desktop database after package installation
+thraelar_update_desktop_db: true
+
+# Create desktop shortcuts for applications
+thraelar_create_desktop_shortcuts: true
+
+thraelar_desktop_user: null

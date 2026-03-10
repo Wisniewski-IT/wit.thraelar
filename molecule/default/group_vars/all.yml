@@ -1,0 +1,12 @@
+---
+
+molecule_test: true
+
+common_basic_packages_apt:
+  - net-tools
+  - bash-completion
+  - curl
+  - wget
+  - htop
+  - cron
+  - dnsutils
