@@ -1,0 +1,69 @@
+---
+# Reusable read-only readiness validation. A host failing any required
+# check is visibly not ready/not enrolled; nothing here mutates the
+# target and no failure triggers rollback. FR-022, FR-023, FR-031
+
+- name: Confirm Ansible reachability
+  ansible.builtin.ping:
+
+- name: Collect failed systemd units
+  ansible.builtin.command: systemctl --failed --no-legend
+  register: thraelar_failed_units
+  changed_when: false
+  failed_when: false
+
+- name: Probe active graphical session readiness of the primary desktop user
+  ansible.builtin.shell: >-
+    set -u; found=1;
+    while read -r session _; do
+      [ -n "$session" ] || continue;
+      name="$(loginctl show-session "$session" -p Name --value 2>/dev/null)";
+      class="$(loginctl show-session "$session" -p Class --value 2>/dev/null)";
+      type="$(loginctl show-session "$session" -p Type --value 2>/dev/null)";
+      active="$(loginctl show-session "$session" -p Active --value 2>/dev/null)";
+      if [ "$name" = "{{ thraelar_desktop_user }}" ] && [ "$class" = "user" ] \
+         && [ "$active" = "yes" ] && { [ "$type" = "wayland" ] || [ "$type" = "x11" ]; }; then
+        found=0;
+      fi;
+    done < <(loginctl list-sessions --no-legend 2>/dev/null);
+    echo "$found"
+  register: thraelar_graphical_probe
+  changed_when: false
+
+- name: Measure root filesystem free bytes
+  ansible.builtin.shell: df -B1 --output=avail / | tail -n 1 | tr -d '[:space:]'
+  register: thraelar_disk_free
+  changed_when: false
+
+- name: Collect readiness failures
+  ansible.builtin.set_fact:
+    thraelar_readiness_failures: >-
+      {{
+        []
+        + (['systemd failed units present: ' + (thraelar_failed_units.stdout_lines | join('; '))]
+           if (thraelar_failed_units.stdout | length) > 0 else [])
+        + (['no active graphical session of primary desktop user ' + thraelar_desktop_user]
+           if thraelar_graphical_probe.stdout != '0' else [])
+        + (['root filesystem free bytes ' + thraelar_disk_free.stdout + ' below threshold ' + (thraelar_disk_free_min_bytes | string)]
+           if (thraelar_disk_free.stdout | int) < (thraelar_disk_free_min_bytes | int) else [])
+      }}
+
+- name: Report readiness result per host
+  ansible.builtin.debug:
+    msg: >-
+      {{
+        'READY: ' + inventory_hostname + ' passes readiness validation.'
+        if (thraelar_readiness_failures | length) == 0
+        else
+        'NOT READY: ' + inventory_hostname + ' fails readiness validation: '
+        + (thraelar_readiness_failures | join(' | '))
+      }}
+
+- name: Fail hosts that are not ready
+  ansible.builtin.fail:
+    msg: >-
+      Host {{ inventory_hostname }} is NOT READY / not enrolled:
+      {{ thraelar_readiness_failures | join(' | ') }}.
+      Remediation hint: the primary desktop user may need to log in before
+      readiness can pass; check failed units and disk space otherwise.
+  when: (thraelar_readiness_failures | length) > 0

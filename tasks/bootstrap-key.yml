@@ -1,0 +1,56 @@
+---
+# Bootstrap key stage: install the configured controller public key for
+# aedar and verify noninteractive key-based SSH from the controller before
+# any hardening. Failure here must leave the temporary password access
+# path untouched. FR-002, FR-003, FR-028, FR-034, NFR-001, NFR-002
+
+- name: Resolve the aedar home directory
+  ansible.builtin.getent:
+    database: passwd
+    key: aedar
+
+- name: Ensure the aedar .ssh directory exists
+  ansible.builtin.file:
+    path: "{{ ansible_facts.getent_passwd['aedar'][5] }}/.ssh"
+    state: directory
+    owner: aedar
+    group: aedar
+    mode: '0700'
+
+- name: Install the configured controller public key for aedar
+  ansible.posix.authorized_key:
+    user: aedar
+    key: "{{ thraelar_ansible_public_key }}"
+    exclusive: false
+    comment: "{{ thraelar_ansible_public_key.split()[2] | default('thraelar-operator', true) }}"
+
+- name: Verify noninteractive key-based SSH as aedar from the controller
+  ansible.builtin.command: >-
+    ssh
+    -o BatchMode=yes
+    -o PasswordAuthentication=no
+    -o KbdInteractiveAuthentication=no
+    -o StrictHostKeyChecking=accept-new
+    -o ConnectTimeout=10
+    -o IdentitiesOnly=no
+    aedar@{{ ansible_host }} true
+  register: thraelar_key_verify
+  changed_when: false
+  failed_when: false
+  delegate_to: localhost
+  become: false
+
+- name: Fail before hardening when key verification fails
+  ansible.builtin.fail:
+    msg: >-
+      Key verification failed on {{ inventory_hostname }}: noninteractive
+      BatchMode SSH as aedar@{{ ansible_host }} did not succeed
+      ({{ thraelar_key_verify.stderr | default('no stderr') }}).
+      Provisioning stops BEFORE any hardening; temporary password access
+      remains unchanged. Check that the controller holds the private key
+      matching the configured public key.
+  when: thraelar_key_verify.rc != 0
+
+- name: Confirm key verification result
+  ansible.builtin.debug:
+    msg: "Key-based SSH as aedar verified for {{ inventory_hostname }}."

@@ -1,0 +1,46 @@
+---
+# Generic inventory-defined user default files for the primary desktop
+# user with copy-if-missing semantics: existing files are never
+# overwritten, user sovereignty is binding. FR-026, FR-029, NFR-006
+
+- name: Resolve the primary desktop user account for user defaults
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ thraelar_desktop_user }}"
+
+- name: Ensure parent directories of missing user default files exist
+  ansible.builtin.file:
+    path: "{{ item.dest | dirname }}"
+    state: directory
+    owner: "{{ item.owner | default(thraelar_desktop_user) }}"
+    group: "{{ item.group | default(thraelar_desktop_user) }}"
+    mode: '0755'
+  loop: "{{ thraelar_user_default_files }}"
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Apply user default files with inline content when missing
+  ansible.builtin.copy:
+    dest: "{{ item.dest }}"
+    content: "{{ item.content }}"
+    owner: "{{ item.owner | default(thraelar_desktop_user) }}"
+    group: "{{ item.group | default(thraelar_desktop_user) }}"
+    mode: "{{ item.mode | default('0644') }}"
+    force: false
+  loop: "{{ thraelar_user_default_files }}"
+  loop_control:
+    label: "{{ item.dest }}"
+  when: item.content is defined
+
+- name: Apply user default files from controller sources when missing
+  ansible.builtin.copy:
+    dest: "{{ item.dest }}"
+    src: "{{ item.src }}"
+    owner: "{{ item.owner | default(thraelar_desktop_user) }}"
+    group: "{{ item.group | default(thraelar_desktop_user) }}"
+    mode: "{{ item.mode | default('0644') }}"
+    force: false
+  loop: "{{ thraelar_user_default_files }}"
+  loop_control:
+    label: "{{ item.dest }}"
+  when: item.content is not defined and item.src is defined

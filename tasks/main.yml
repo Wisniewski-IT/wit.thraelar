@@ -7,15 +7,19 @@
     tasks_from: checkhostip
   when: not (common_skip_dns_check | default(false) | bool)
 
+- name: Include platform detection
+  ansible.builtin.include_tasks: detect-platform.yml
+
 - name: Check if OS is supported by role
   ansible.builtin.fail:
-    msg: "This role is only tested with Ubuntu and Pop!_OS version 22.x, and 24.x."
+    msg: "This role is only tested with Ubuntu and Pop!_OS version 22.x and 24.x, and Omarchy/Arch-family systems."
   when: >
     not (
       (
         ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS'] and
         ansible_facts['distribution_major_version'] in ['22', '24']
       )
+      or (thraelar_omarchy_detected | bool)
     )
 
 - name: Install desktop packages for Ubuntu/Pop!_OS
@@ -74,3 +78,14 @@
       Desktop environment configured for {{ ansible_facts['distribution'] }}
       Installed packages: {{ thraelar_desktop_packages_ubuntu | join(', ') }}
       Desktop integration: {{ 'Enabled' if thraelar_enable_desktop_integration else 'Disabled' }}
+
+- name: Include Omarchy package baseline tasks
+  ansible.builtin.include_tasks: omarchy.yml
+  when: thraelar_omarchy_detected | bool
+
+- name: Include user default file tasks
+  ansible.builtin.include_tasks: user-defaults.yml
+  when: >
+    (thraelar_omarchy_detected | bool)
+    and (thraelar_user_default_files | default([])) | length > 0
+

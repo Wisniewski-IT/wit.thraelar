@@ -1,0 +1,84 @@
+---
+# Bootstrap hardening stage: lock the temporary aedar password, remove
+# phase-0 bootstrap drop-ins and enforce key-only SSH authentication.
+# Runs only after key-based SSH and noninteractive sudo are verified.
+# FR-004, FR-009, FR-010, FR-034, FR-035, NFR-001, NFR-003
+
+- name: Lock the local aedar password
+  ansible.builtin.user:
+    name: aedar
+    password_lock: true
+
+- name: Remove the phase-0 bootstrap password sudo drop-in
+  ansible.builtin.file:
+    path: /etc/sudoers.d/90-thraelar-aedar-bootstrap
+    state: absent
+
+- name: Validate noninteractive sudo still works without the bootstrap drop-in
+  ansible.builtin.command: sudo -n true
+  changed_when: false
+  become: false
+
+- name: Remove the phase-0 bootstrap SSH password drop-in
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d/00-thraelar-bootstrap.conf
+    state: absent
+
+- name: Install the thraelar SSH hardening drop-in
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-thraelar-hardening.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Validate sshd configuration syntax
+  ansible.builtin.command: sshd -t
+  changed_when: false
+
+- name: Reload sshd
+  ansible.builtin.service:
+    name: sshd
+    state: reloaded
+
+- name: Read effective sshd configuration
+  ansible.builtin.command: sshd -T
+  register: thraelar_sshd_effective
+  changed_when: false
+
+- name: Validate effective SSH password and keyboard-interactive authentication are disabled
+  ansible.builtin.fail:
+    msg: >-
+      Effective sshd configuration on {{ inventory_hostname }} does not
+      enforce key-only authentication: {{ item }} is not 'no' in sshd -T
+      output. An earlier configuration file overrides the thraelar
+      drop-in; resolve ordering manually.
+  when: item not in thraelar_sshd_effective.stdout_lines
+  loop:
+    - passwordauthentication no
+    - kbdinteractiveauthentication no
+
+- name: Re-verify rate-limited UFW SSH rule survived hardening
+  ansible.builtin.shell: >-
+    ufw status | grep -E '^22/tcp[[:space:]]+LIMIT'
+  register: thraelar_fact_ufw_hardened
+  changed_when: false
+  failed_when: false
+
+- name: Validate rate-limited SSH firewall access is preserved
+  ansible.builtin.fail:
+    msg: >-
+      Rate-limited UFW SSH access is missing on {{ inventory_hostname }}
+      after hardening. Ansible management requires deliberate rate-limited
+      SSH access.
+  when: thraelar_fact_ufw_hardened.rc != 0
+
+- name: Confirm hardening complete
+  ansible.builtin.debug:
+    msg: >-
+      Hardening complete on {{ inventory_hostname }}: aedar password
+      locked, bootstrap drop-ins removed, effective SSH password and
+      keyboard-interactive authentication disabled, rate-limited SSH
+      firewall access preserved.

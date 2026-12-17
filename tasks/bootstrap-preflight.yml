@@ -1,0 +1,197 @@
+---
+# Bootstrap preflight: validate required inventory input and
+# machine-checkable phase-0 evidence before any target mutation.
+# FR-001, FR-028, FR-038, NFR-005
+
+- name: Validate required inventory input is present
+  ansible.builtin.fail:
+    msg: >-
+      Missing required inventory input '{{ item }}' for host
+      {{ inventory_hostname }}. Copy host_vars/.tpl/ and complete the
+      non-secret handoff facts before provisioning.
+  when: lookup('vars', item, default='') | length == 0
+  loop:
+    - hostname
+    - ansible_host
+    - thraelar_desktop_user
+    - thraelar_addressing_method
+    - thraelar_ansible_public_key
+    - thraelar_ssh_public_key_fingerprint
+
+- name: Validate addressing method value
+  ansible.builtin.fail:
+    msg: >-
+      thraelar_addressing_method must be 'dhcp_reservation' or 'static',
+      got '{{ thraelar_addressing_method }}'.
+  when: thraelar_addressing_method not in ['dhcp_reservation', 'static']
+
+- name: Validate desktop user is neither aedar nor root
+  ansible.builtin.fail:
+    msg: >-
+      thraelar_desktop_user '{{ thraelar_desktop_user }}' must be the
+      primary desktop user and must differ from 'aedar' and 'root'.
+  when: thraelar_desktop_user in ['aedar', 'root']
+
+- name: Validate public key shape
+  ansible.builtin.fail:
+    msg: >-
+      thraelar_ansible_public_key does not look like a public key. Only
+      public key material is allowed in inventory; never private keys.
+  when: not (thraelar_ansible_public_key is match('^ssh-(rsa|ed25519|dss|ecdsa)[^ ]* .+'))
+
+- name: Validate fingerprint shape
+  ansible.builtin.fail:
+    msg: >-
+      thraelar_ssh_public_key_fingerprint must use the SHA256:... form,
+      got '{{ thraelar_ssh_public_key_fingerprint }}'.
+  when: not (thraelar_ssh_public_key_fingerprint is match('^SHA256:[^ ]+$'))
+
+- name: Write public key to a controller temporary file for fingerprint validation
+  ansible.builtin.tempfile:
+    state: file
+  register: thraelar_pubkey_tmp
+  delegate_to: localhost
+  become: false
+
+- name: Copy public key into the controller temporary file
+  ansible.builtin.copy:
+    content: "{{ thraelar_ansible_public_key }}\n"
+    dest: "{{ thraelar_pubkey_tmp.path }}"
+    mode: '0600'
+  delegate_to: localhost
+  become: false
+
+- name: Compute the controller-side fingerprint of the configured public key
+  ansible.builtin.command: ssh-keygen -lf "{{ thraelar_pubkey_tmp.path }}"
+  register: thraelar_pubkey_fp
+  changed_when: false
+  delegate_to: localhost
+  become: false
+
+- name: Remove the controller temporary key file
+  ansible.builtin.file:
+    path: "{{ thraelar_pubkey_tmp.path }}"
+    state: absent
+  delegate_to: localhost
+  become: false
+
+- name: Validate the public key matches the recorded fingerprint
+  ansible.builtin.fail:
+    msg: >-
+      The configured public key fingerprint mismatch: inventory records
+      '{{ thraelar_ssh_public_key_fingerprint }}' but the key computes to
+      '{{ thraelar_pubkey_fp.stdout.split()[1] }}'. Refusing to mutate the
+      target with unverified key material.
+  when: thraelar_pubkey_fp.stdout.split()[1] != thraelar_ssh_public_key_fingerprint
+
+- name: Check hostname matches inventory
+  ansible.builtin.command: hostnamectl hostname
+  register: thraelar_fact_hostname
+  changed_when: false
+
+- name: Validate target hostname matches the inventory hostname
+  ansible.builtin.fail:
+    msg: >-
+      Target reports hostname '{{ thraelar_fact_hostname.stdout }}' but
+      inventory expects '{{ hostname }}'. Phase-0 evidence mismatch;
+      refusing to provision a possibly wrong machine.
+  when: thraelar_fact_hostname.stdout != hostname
+
+- name: Check root filesystem is backed by a crypt device
+  ansible.builtin.shell: >-
+    findmnt -no SOURCE / | grep -q '^/dev/mapper/' && lsblk -o TYPE --noheadings | grep -qx crypt
+  register: thraelar_fact_crypt
+  changed_when: false
+  failed_when: false
+
+- name: Validate encrypted root filesystem evidence
+  ansible.builtin.fail:
+    msg: >-
+      Phase-0 evidence missing on {{ inventory_hostname }}: the root
+      filesystem is not backed by a LUKS crypt device. Disk encryption is
+      required; see knowledge/omarchy-target-preparation.md.
+  when: thraelar_fact_crypt.rc != 0
+
+- name: Check persistent aedar account presence
+  ansible.builtin.command: id aedar
+  register: thraelar_fact_aedar
+  changed_when: false
+  failed_when: false
+
+- name: Validate persistent aedar account exists
+  ansible.builtin.fail:
+    msg: >-
+      Phase-0 evidence missing on {{ inventory_hostname }}: the persistent
+      'aedar' account does not exist. Create it per
+      knowledge/omarchy-target-preparation.md before provisioning.
+  when: thraelar_fact_aedar.rc != 0
+
+- name: Check primary desktop user exists
+  ansible.builtin.command: "id {{ thraelar_desktop_user }}"
+  register: thraelar_fact_desktop_user
+  changed_when: false
+  failed_when: false
+
+- name: Validate primary desktop user exists
+  ansible.builtin.fail:
+    msg: >-
+      Phase-0 evidence missing on {{ inventory_hostname }}: the primary
+      desktop user '{{ thraelar_desktop_user }}' does not exist on the
+      target.
+  when: thraelar_fact_desktop_user.rc != 0
+
+- name: Check native Omarchy tooling is present
+  ansible.builtin.shell: >-
+    command -v omarchy >/dev/null && command -v omarchy-sudo-passwordless >/dev/null
+  register: thraelar_fact_omarchy_tooling
+  changed_when: false
+  failed_when: false
+
+- name: Validate native Omarchy tooling is present
+  ansible.builtin.fail:
+    msg: >-
+      Phase-0 evidence missing on {{ inventory_hostname }}: native Omarchy
+      update/sudo tooling (omarchy, omarchy-sudo-passwordless) is not
+      present in PATH.
+  when: thraelar_fact_omarchy_tooling.rc != 0
+
+- name: Check sshd is active
+  ansible.builtin.command: systemctl is-active sshd
+  register: thraelar_fact_sshd
+  changed_when: false
+  failed_when: false
+
+- name: Validate sshd is active
+  ansible.builtin.fail:
+    msg: >-
+      Phase-0 evidence missing on {{ inventory_hostname }}: sshd is not
+      active (reported '{{ thraelar_fact_sshd.stdout }}').
+  when: thraelar_fact_sshd.stdout != 'active'
+
+- name: Check UFW SSH rule is present with rate limiting
+  ansible.builtin.shell: >-
+    ufw status | grep -E '^22/tcp[[:space:]]+LIMIT'
+  register: thraelar_fact_ufw
+  changed_when: false
+  failed_when: false
+
+- name: Validate rate-limited UFW SSH rule is present
+  ansible.builtin.fail:
+    msg: >-
+      Phase-0 evidence missing on {{ inventory_hostname }}: no rate-limited
+      UFW rule for 22/tcp found. Enable UFW with a LIMIT rule for SSH per
+      knowledge/omarchy-target-preparation.md.
+  when: thraelar_fact_ufw.rc != 0
+
+- name: Remove any stale temporary update sudo grant from an interrupted earlier run
+  ansible.builtin.file:
+    path: /etc/sudoers.d/90-thraelar-update-nopasswd
+    state: absent
+
+- name: Preflight complete
+  ansible.builtin.debug:
+    msg: >-
+      Preflight passed for {{ inventory_hostname }}: input validated, key
+      fingerprint matches, phase-0 evidence present (hostname, crypt root,
+      aedar, desktop user {{ thraelar_desktop_user }}, omarchy tooling,
+      sshd, rate-limited UFW SSH rule).

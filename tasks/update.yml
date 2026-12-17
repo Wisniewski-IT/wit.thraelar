@@ -1,0 +1,178 @@
+---
+# Reusable Omarchy-native controlled update policy. Runs the update as
+# the primary desktop user with a validated temporary passwordless sudo
+# grant that is always removed before the operation can succeed. Reboots
+# only when required and only while no blocking session exists, waiting
+# at most thraelar_update_idle_wait_seconds. Never uses direct pacman
+# system upgrades and never implements rollback.
+# FR-018..FR-021, FR-024, FR-036, FR-037, FR-038, NFR-006
+
+- name: Resolve the primary desktop user account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ thraelar_desktop_user }}"
+
+- name: Set desktop user home fact
+  ansible.builtin.set_fact:
+    thraelar_desktop_home: "{{ ansible_facts.getent_passwd[thraelar_desktop_user][5] }}"
+
+- name: Remove any stale temporary update sudo grant before continuing
+  ansible.builtin.file:
+    path: /etc/sudoers.d/90-thraelar-update-nopasswd
+    state: absent
+
+- name: Controlled update with temporary sudo lifecycle
+  block:
+    - name: Create validated temporary update sudo grant for the primary desktop user
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/90-thraelar-update-nopasswd
+        content: "{{ thraelar_desktop_user }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+        owner: root
+        group: root
+        mode: '0440'
+        validate: visudo --check --file %s
+
+    - name: Check whether omarchy-update-restart honors unattended mode
+      ansible.builtin.shell: >-
+        grep -l OMARCHY_UPDATE_UNATTENDED /usr/bin/omarchy-update-restart* 2>/dev/null
+      register: thraelar_unattended_support
+      changed_when: false
+      failed_when: false
+
+    - name: Set update environment fact
+      ansible.builtin.set_fact:
+        thraelar_update_env: >-
+          {{
+            {
+              'HOME': thraelar_desktop_home,
+              'OMARCHY_PATH': '/usr/share/omarchy'
+            }
+            | combine(
+                {'OMARCHY_UPDATE_UNATTENDED': '1'}
+                if thraelar_unattended_support.rc == 0 else {}
+              )
+          }}
+
+    - name: Build a gum confirm shim for outdated updaters without unattended support
+      when: thraelar_unattended_support.rc != 0
+      block:
+        - name: Resolve the real gum binary path
+          ansible.builtin.command: command -v gum
+          register: thraelar_real_gum
+          changed_when: false
+
+        - name: Create the shim directory
+          ansible.builtin.file:
+            path: /tmp/thraelar-gum-shim
+            state: directory
+            mode: '0755'
+
+        - name: Install the gum confirm shim
+          ansible.builtin.copy:
+            dest: /tmp/thraelar-gum-shim/gum
+            mode: '0755'
+            content: |
+              #!/usr/bin/env bash
+              # Temporary shim: answer no to interactive reboot confirms so
+              # outdated updaters cannot block forever; everything else is
+              # delegated to the real gum binary.
+              if [ "${1:-}" = "confirm" ]; then
+                exit 1
+              fi
+              exec {{ thraelar_real_gum.stdout }} "$@"
+
+        - name: Prepend the shim directory to the update PATH
+          ansible.builtin.set_fact:
+            thraelar_update_env: >-
+              {{ thraelar_update_env | combine({'PATH': '/tmp/thraelar-gum-shim:/usr/local/bin:/usr/bin:/bin'}) }}
+
+    - name: Run the Omarchy native update as the primary desktop user
+      ansible.builtin.command: omarchy update -y
+      become: true
+      become_user: "{{ thraelar_desktop_user }}"
+      environment: "{{ thraelar_update_env }}"
+      register: thraelar_update_result
+      changed_when: true
+
+    - name: Remove the gum shim directory
+      ansible.builtin.file:
+        path: /tmp/thraelar-gum-shim
+        state: absent
+
+    - name: Install update probe scripts on the target
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/tmp/thraelar-update-probes/{{ item | basename }}"
+        mode: '0755'
+      loop:
+        - "{{ role_path }}/files/thraelar-update-reboot-needed.sh"
+        - "{{ role_path }}/files/thraelar-update-blocking-sessions.sh"
+        - "{{ role_path }}/files/thraelar-update-wait-idle.sh"
+
+    - name: Probe update-required reboot signals
+      ansible.builtin.command: >-
+        /tmp/thraelar-update-probes/thraelar-update-reboot-needed.sh
+        {{ thraelar_desktop_user }} {{ thraelar_desktop_home }}
+      register: thraelar_reboot_probe
+      changed_when: false
+      failed_when: false
+
+    - name: Handle update-required reboot with idle-only policy
+      when: thraelar_reboot_probe.rc == 0
+      block:
+        - name: Wait for an idle desktop within the bounded timeout
+          ansible.builtin.command: >-
+            /tmp/thraelar-update-probes/thraelar-update-wait-idle.sh
+            {{ thraelar_desktop_user }}
+            {{ thraelar_update_idle_wait_seconds }}
+            {{ thraelar_update_idle_check_interval }}
+          register: thraelar_idle_probe
+          changed_when: false
+          failed_when: false
+
+        - name: Fail without rebooting when the desktop stays busy
+          ansible.builtin.fail:
+            msg: >-
+              Update on {{ inventory_hostname }} requires a reboot but the
+              primary desktop user still has active graphical or local
+              console sessions after waiting
+              {{ thraelar_update_idle_wait_seconds }} seconds. Failing
+              WITHOUT rebooting; no user work may be interrupted. Rerun the
+              update operation when the machine is idle.
+          when: thraelar_idle_probe.rc != 0
+
+        - name: Reboot the idle machine and wait for reconnection
+          ansible.builtin.reboot:
+            reboot_timeout: 600
+
+        - name: Confirm reboot policy outcome
+          ansible.builtin.debug:
+            msg: >-
+              Reboot performed on {{ inventory_hostname }} after idle
+              confirmation; signals were:
+              {{ thraelar_reboot_probe.stdout_lines | join(', ') }}.
+
+    - name: Remove update probe scripts from the target
+      ansible.builtin.file:
+        path: /tmp/thraelar-update-probes
+        state: absent
+  always:
+    - name: Remove the temporary update sudo grant
+      ansible.builtin.file:
+        path: /etc/sudoers.d/90-thraelar-update-nopasswd
+        state: absent
+
+    - name: Verify the temporary update sudo grant is gone
+      ansible.builtin.stat:
+        path: /etc/sudoers.d/90-thraelar-update-nopasswd
+      register: thraelar_update_grant_check
+
+    - name: Fail when the temporary update sudo grant survives
+      ansible.builtin.fail:
+        msg: >-
+          Security boundary violation on {{ inventory_hostname }}: the
+          temporary primary-user update sudo grant still exists after
+          cleanup. Remove /etc/sudoers.d/90-thraelar-update-nopasswd
+          manually; the update operation must not succeed with the grant
+          in place.
+      when: thraelar_update_grant_check.stat.exists

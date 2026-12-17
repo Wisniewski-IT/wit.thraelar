@@ -1,0 +1,19 @@
+---
+# Platform detection shared by all thraelar task files. Omarchy machines
+# are Arch-family; the exact Ansible distribution/os_family fact spelling
+# for Omarchy is verified on disposable/canary targets, so detection uses
+# both the family fact and the native omarchy binary marker.
+
+- name: Check for the native omarchy binary
+  ansible.builtin.stat:
+    path: /usr/bin/omarchy
+  register: thraelar_omarchy_binary
+
+- name: Set Omarchy/Arch platform detection facts
+  ansible.builtin.set_fact:
+    thraelar_omarchy_detected: >-
+      {{
+        ansible_facts['os_family'] == 'Archlinux'
+        or ansible_facts['distribution'] | lower in ['omarchy', 'arch', 'archlinux']
+        or thraelar_omarchy_binary.stat.exists
+      }}

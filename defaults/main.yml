@@ -21,3 +21,23 @@ thraelar_update_desktop_db: true
 thraelar_create_desktop_shortcuts: true
 
 thraelar_desktop_user: null
+
+# Desktop packages for Omarchy/Arch workstations (inventory overrides)
+thraelar_desktop_packages_omarchy: []
+
+# Inventory-defined user default files for the primary desktop user.
+# Each entry: dest, plus content or src, optional owner/group/mode.
+# Copy-if-missing semantics: existing files are never overwritten.
+thraelar_user_default_files: []
+
+# Readiness: root filesystem free-space threshold in bytes (20 GiB)
+thraelar_disk_free_min_bytes: 21474836480
+
+# Maximum seconds to wait for an idle desktop before an update-required
+# reboot fails without rebooting (15 minutes)
+thraelar_update_idle_wait_seconds: 900
+
+# Interval in seconds between desktop-idleness checks during update reboot
+# wait
+thraelar_update_idle_check_interval: 30
+

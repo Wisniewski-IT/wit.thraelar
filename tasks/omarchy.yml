@@ -1,0 +1,11 @@
+---
+# Omarchy official-package baseline. Installs the inventory-approved
+# official Arch packages idempotently without AUR helpers and without any
+# system-upgrade semantics. FR-014, FR-015, FR-016, FR-026, FR-029
+
+- name: Install Omarchy baseline packages
+  community.general.pacman:
+    name: "{{ thraelar_desktop_packages_omarchy }}"
+    state: present
+    update_cache: false
+  when: (thraelar_desktop_packages_omarchy | default([])) | length > 0

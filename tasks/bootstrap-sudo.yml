@@ -1,0 +1,42 @@
+---
+# Bootstrap sudo stage: activate Omarchy-native permanent passwordless
+# sudo for aedar only and validate it noninteractively. FR-005, FR-006,
+# FR-007, FR-010, NFR-001
+
+- name: Resolve the numeric UID of aedar
+  ansible.builtin.getent:
+    database: passwd
+    key: aedar
+
+- name: Activate native permanent passwordless sudo for aedar
+  ansible.builtin.command: >-
+    /usr/bin/omarchy-sudo-passwordless __enable
+    {{ ansible_facts.getent_passwd['aedar'][2] }} permanent
+  changed_when: true
+
+- name: Validate noninteractive sudo as aedar
+  ansible.builtin.command: sudo -n true
+  changed_when: false
+  become: false
+
+- name: Check for permanent passwordless sudo rules of the primary desktop user
+  ansible.builtin.shell: >-
+    grep -rEhs '^\s*{{ thraelar_desktop_user }}\s+.*NOPASSWD'
+    /etc/sudoers /etc/sudoers.d/ 2>/dev/null | grep -v '^#' || true
+  register: thraelar_desktop_nopasswd
+  changed_when: false
+
+- name: Fail when the primary desktop user has permanent passwordless sudo
+  ansible.builtin.fail:
+    msg: >-
+      Security boundary violation on {{ inventory_hostname }}: permanent
+      passwordless sudo rules exist for the primary desktop user
+      '{{ thraelar_desktop_user }}':
+      {{ thraelar_desktop_nopasswd.stdout_lines }}. Permanent passwordless
+      sudo is approved for aedar only; resolve this manually before
+      provisioning can continue.
+  when: thraelar_desktop_nopasswd.stdout | length > 0
+
+- name: Confirm passwordless sudo boundary
+  ansible.builtin.debug:
+    msg: "Permanent passwordless sudo active for aedar only on {{ inventory_hostname }}."

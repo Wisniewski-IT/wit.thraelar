@@ -1,0 +1,61 @@
+---
+# Reusable controlled access-transition workflow: preflight, key
+# installation and verification, native passwordless sudo activation and
+# final hardening, in this order. Tracks per-host completed stages and
+# reports the failed stage plus last completed stage on failure.
+# FR-001..FR-007, FR-010, FR-028, FR-034, NFR-001, NFR-005
+
+- name: Controlled access transition with stage tracking
+  block:
+    - name: Initialize bootstrap stage tracking
+      ansible.builtin.set_fact:
+        thraelar_bootstrap_stage: preflight
+        thraelar_bootstrap_completed: []
+
+    - name: Run bootstrap preflight stage
+      ansible.builtin.include_tasks: bootstrap-preflight.yml
+
+    - name: Advance to key stage
+      ansible.builtin.set_fact:
+        thraelar_bootstrap_completed: "{{ thraelar_bootstrap_completed + ['preflight'] }}"
+        thraelar_bootstrap_stage: key
+
+    - name: Run bootstrap key stage
+      ansible.builtin.include_tasks: bootstrap-key.yml
+
+    - name: Advance to sudo stage
+      ansible.builtin.set_fact:
+        thraelar_bootstrap_completed: "{{ thraelar_bootstrap_completed + ['key'] }}"
+        thraelar_bootstrap_stage: sudo
+
+    - name: Run bootstrap sudo stage
+      ansible.builtin.include_tasks: bootstrap-sudo.yml
+
+    - name: Advance to hardening stage
+      ansible.builtin.set_fact:
+        thraelar_bootstrap_completed: "{{ thraelar_bootstrap_completed + ['sudo'] }}"
+        thraelar_bootstrap_stage: hardening
+
+    - name: Run bootstrap hardening stage
+      ansible.builtin.include_tasks: bootstrap-hardening.yml
+
+    - name: Record completed access transition
+      ansible.builtin.set_fact:
+        thraelar_bootstrap_completed: "{{ thraelar_bootstrap_completed + ['hardening'] }}"
+
+    - name: Confirm controlled access transition complete
+      ansible.builtin.debug:
+        msg: >-
+          Access transition complete on {{ inventory_hostname }}: stages
+          {{ thraelar_bootstrap_completed | join(' -> ') }}.
+  rescue:
+    - name: Report bootstrap failure with stage context
+      ansible.builtin.fail:
+        msg: >-
+          Bootstrap failed on host {{ inventory_hostname }} in stage
+          '{{ thraelar_bootstrap_stage | default('unknown') }}'. Last
+          completed stages:
+          {{ thraelar_bootstrap_completed | default([]) | join(' -> ') | default('none', true) }}.
+          The original stage error is reported above this message. Stages
+          before hardening never weaken the temporary access path; fix the
+          reported precondition and rerun provisioning.
