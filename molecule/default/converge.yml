@@ -22,9 +22,6 @@
         use_signed_by: true
         key_dearmor: true
 
-    common_basic_packages_apt:
-      - apt-transport-https
-
     common_basic_packages_apt_additional:
       - windsurf
 

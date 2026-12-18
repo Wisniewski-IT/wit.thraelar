@@ -56,21 +56,29 @@
   ansible.builtin.getent:
     database: passwd
     key: "{{ thraelar_desktop_user_effective }}"
-  when: thraelar_create_desktop_shortcuts | bool
+  when:
+    - thraelar_create_desktop_shortcuts | bool
+    - ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS']
 
 - name: Set desktop user home directory
   vars:
     thraelar_desktop_user_effective: "{{ thraelar_desktop_user | default(ansible_user, true) }}"
   ansible.builtin.set_fact:
     thraelar_desktop_user_home: "{{ ansible_facts.getent_passwd[thraelar_desktop_user_effective][4] }}"
-  when: thraelar_create_desktop_shortcuts | bool
+  when:
+    - thraelar_create_desktop_shortcuts | bool
+    - ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS']
 
 - name: Create desktop shortcuts directory
   ansible.builtin.file:
     path: "{{ thraelar_desktop_user_home }}/Desktop"
     state: directory
     mode: '0755'
-  when: thraelar_create_desktop_shortcuts | bool
+    owner: "{{ thraelar_desktop_user | default(ansible_user, true) }}"
+    group: "{{ thraelar_desktop_user | default(ansible_user, true) }}"
+  when:
+    - thraelar_create_desktop_shortcuts | bool
+    - ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS']
 
 - name: Display desktop installation summary
   ansible.builtin.debug:
@@ -78,6 +86,7 @@
       Desktop environment configured for {{ ansible_facts['distribution'] }}
       Installed packages: {{ thraelar_desktop_packages_ubuntu | join(', ') }}
       Desktop integration: {{ 'Enabled' if thraelar_enable_desktop_integration else 'Disabled' }}
+  when: ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS']
 
 - name: Include Omarchy package baseline tasks
   ansible.builtin.include_tasks: omarchy.yml

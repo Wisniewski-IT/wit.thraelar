@@ -3,7 +3,7 @@ galaxy_info:
   author: Manfred Wisniewski
   role_name: thraelar
   namespace: wit
-  description: Desktop environment configuration for Thraelar workstations
+  description: Desktop environment configuration for Thraelar Ubuntu/Pop!_OS and Omarchy workstations
   company: WIT Solutions
   license: MIT
 
@@ -14,8 +14,13 @@ galaxy_info:
       versions:
         - jammy
         - noble
+    - name: ArchLinux
+      versions:
+        - any
 
   galaxy_tags:
+    - archlinux
+    - omarchy
     - desktop
     - workstation
     - ubuntu

@@ -10,3 +10,9 @@ common_basic_packages_apt:
   - htop
   - cron
   - dnsutils
+
+thraelar_desktop_packages_ubuntu:
+  - firefox
+  - desktop-base
+  - xdg-utils
+  - libnotify-bin

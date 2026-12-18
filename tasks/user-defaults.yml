@@ -1,14 +1,32 @@
 ---
 # Generic inventory-defined user default files for the primary desktop
 # user with copy-if-missing semantics: existing files are never
-# overwritten, user sovereignty is binding. FR-026, FR-029, NFR-006
+# overwritten, user sovereignty is binding. Existing parent directories are
+# also left untouched; only missing parents needed for a missing file are
+# created. FR-026, FR-029, NFR-006
 
 - name: Resolve the primary desktop user account for user defaults
   ansible.builtin.getent:
     database: passwd
     key: "{{ thraelar_desktop_user }}"
 
-- name: Ensure parent directories of missing user default files exist
+- name: Check whether user default destinations already exist
+  ansible.builtin.stat:
+    path: "{{ item.dest }}"
+  loop: "{{ thraelar_user_default_files }}"
+  loop_control:
+    label: "{{ item.dest }}"
+  register: thraelar_user_default_destinations
+
+- name: Check whether user default parent directories already exist
+  ansible.builtin.stat:
+    path: "{{ item.dest | dirname }}"
+  loop: "{{ thraelar_user_default_files }}"
+  loop_control:
+    label: "{{ item.dest | dirname }}"
+  register: thraelar_user_default_parents
+
+- name: Ensure missing parent directories of missing user default files exist
   ansible.builtin.file:
     path: "{{ item.dest | dirname }}"
     state: directory
@@ -17,7 +35,11 @@
     mode: '0755'
   loop: "{{ thraelar_user_default_files }}"
   loop_control:
+    index_var: thraelar_user_default_index
     label: "{{ item.dest }}"
+  when:
+    - not thraelar_user_default_destinations.results[thraelar_user_default_index].stat.exists
+    - not thraelar_user_default_parents.results[thraelar_user_default_index].stat.exists
 
 - name: Apply user default files with inline content when missing
   ansible.builtin.copy:
@@ -29,8 +51,11 @@
     force: false
   loop: "{{ thraelar_user_default_files }}"
   loop_control:
+    index_var: thraelar_user_default_index
     label: "{{ item.dest }}"
-  when: item.content is defined
+  when:
+    - item.content is defined
+    - not thraelar_user_default_destinations.results[thraelar_user_default_index].stat.exists
 
 - name: Apply user default files from controller sources when missing
   ansible.builtin.copy:
@@ -42,5 +67,9 @@
     force: false
   loop: "{{ thraelar_user_default_files }}"
   loop_control:
+    index_var: thraelar_user_default_index
     label: "{{ item.dest }}"
-  when: item.content is not defined and item.src is defined
+  when:
+    - item.content is not defined
+    - item.src is defined
+    - not thraelar_user_default_destinations.results[thraelar_user_default_index].stat.exists

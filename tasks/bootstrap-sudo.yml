@@ -11,7 +11,7 @@
 - name: Activate native permanent passwordless sudo for aedar
   ansible.builtin.command: >-
     /usr/bin/omarchy-sudo-passwordless __enable
-    {{ ansible_facts.getent_passwd['aedar'][2] }} permanent
+    {{ ansible_facts.getent_passwd['aedar'][1] }} permanent
   changed_when: true
 
 - name: Validate noninteractive sudo as aedar

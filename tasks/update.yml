@@ -3,7 +3,10 @@
 # the primary desktop user with a validated temporary passwordless sudo
 # grant that is always removed before the operation can succeed. Reboots
 # only when required and only while no blocking session exists, waiting
-# at most thraelar_update_idle_wait_seconds. Never uses direct pacman
+# at most thraelar_update_idle_wait_seconds. Before the controlled reboot
+# it clears Omarchy's reboot state markers as the native omarchy-system
+# reboot path does, but without invoking session-oriented application
+# closing. Never uses direct pacman
 # system upgrades and never implements rollback.
 # FR-018..FR-021, FR-024, FR-036, FR-037, FR-038, NFR-006
 
@@ -14,7 +17,7 @@
 
 - name: Set desktop user home fact
   ansible.builtin.set_fact:
-    thraelar_desktop_home: "{{ ansible_facts.getent_passwd[thraelar_desktop_user][5] }}"
+    thraelar_desktop_home: "{{ ansible_facts.getent_passwd[thraelar_desktop_user][4] }}"
 
 - name: Remove any stale temporary update sudo grant before continuing
   ansible.builtin.file:
@@ -57,7 +60,7 @@
       when: thraelar_unattended_support.rc != 0
       block:
         - name: Resolve the real gum binary path
-          ansible.builtin.command: command -v gum
+          ansible.builtin.shell: command -v gum
           register: thraelar_real_gum
           changed_when: false
 
@@ -94,10 +97,11 @@
       register: thraelar_update_result
       changed_when: true
 
-    - name: Remove the gum shim directory
+    - name: Create update probe script directory
       ansible.builtin.file:
-        path: /tmp/thraelar-gum-shim
-        state: absent
+        path: /tmp/thraelar-update-probes
+        state: directory
+        mode: '0755'
 
     - name: Install update probe scripts on the target
       ansible.builtin.copy:
@@ -134,12 +138,21 @@
           ansible.builtin.fail:
             msg: >-
               Update on {{ inventory_hostname }} requires a reboot but the
-              primary desktop user still has active graphical or local
-              console sessions after waiting
+              primary desktop user '{{ thraelar_desktop_user }}' still has
+              active graphical or local console sessions after waiting
               {{ thraelar_update_idle_wait_seconds }} seconds. Failing
               WITHOUT rebooting; no user work may be interrupted. Rerun the
               update operation when the machine is idle.
           when: thraelar_idle_probe.rc != 0
+
+        - name: Clear Omarchy reboot state markers before controlled reboot
+          ansible.builtin.command: omarchy-state clear 're*-required'
+          become: true
+          become_user: "{{ thraelar_desktop_user }}"
+          environment:
+            HOME: "{{ thraelar_desktop_home }}"
+            OMARCHY_PATH: /usr/share/omarchy
+          changed_when: true
 
         - name: Reboot the idle machine and wait for reconnection
           ansible.builtin.reboot:
@@ -152,11 +165,17 @@
               confirmation; signals were:
               {{ thraelar_reboot_probe.stdout_lines | join(', ') }}.
 
+  always:
+    - name: Remove the gum shim directory
+      ansible.builtin.file:
+        path: /tmp/thraelar-gum-shim
+        state: absent
+
     - name: Remove update probe scripts from the target
       ansible.builtin.file:
         path: /tmp/thraelar-update-probes
         state: absent
-  always:
+
     - name: Remove the temporary update sudo grant
       ansible.builtin.file:
         path: /etc/sudoers.d/90-thraelar-update-nopasswd

@@ -40,8 +40,11 @@
     thraelar_readiness_failures: >-
       {{
         []
+        + (['systemd failed-unit check failed with rc ' + (thraelar_failed_units.rc | string)
+            + ': ' + (thraelar_failed_units.stderr | default('no stderr'))]
+           if thraelar_failed_units.rc != 0 else [])
         + (['systemd failed units present: ' + (thraelar_failed_units.stdout_lines | join('; '))]
-           if (thraelar_failed_units.stdout | length) > 0 else [])
+           if thraelar_failed_units.rc == 0 and (thraelar_failed_units.stdout | length) > 0 else [])
         + (['no active graphical session of primary desktop user ' + thraelar_desktop_user]
            if thraelar_graphical_probe.stdout != '0' else [])
         + (['root filesystem free bytes ' + thraelar_disk_free.stdout + ' below threshold ' + (thraelar_disk_free_min_bytes | string)]

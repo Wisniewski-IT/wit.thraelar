@@ -49,6 +49,19 @@
           Access transition complete on {{ inventory_hostname }}: stages
           {{ thraelar_bootstrap_completed | join(' -> ') }}.
   rescue:
+    - name: Capture original bootstrap failure details
+      ansible.builtin.set_fact:
+        thraelar_bootstrap_original_error: >-
+          {{ ansible_failed_result.msg | default(ansible_failed_result | string) }}
+        thraelar_bootstrap_original_details: >-
+          {{
+            ansible_failed_result.results
+            | selectattr('msg', 'defined')
+            | map(attribute='msg')
+            | join(' | ')
+            if ansible_failed_result.results is defined else ''
+          }}
+
     - name: Report bootstrap failure with stage context
       ansible.builtin.fail:
         msg: >-
@@ -56,6 +69,9 @@
           '{{ thraelar_bootstrap_stage | default('unknown') }}'. Last
           completed stages:
           {{ thraelar_bootstrap_completed | default([]) | join(' -> ') | default('none', true) }}.
-          The original stage error is reported above this message. Stages
-          before hardening never weaken the temporary access path; fix the
-          reported precondition and rerun provisioning.
+          Original stage error:
+          {{ thraelar_bootstrap_original_error }}
+          {{ 'Details: ' + thraelar_bootstrap_original_details
+             if thraelar_bootstrap_original_details | length > 0 else '' }}
+          Stages before hardening never weaken the temporary access path;
+          fix the reported precondition and rerun provisioning.

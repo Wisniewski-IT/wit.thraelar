@@ -7,8 +7,9 @@
     - name: Verify distribution support
       assert:
         that:
-          - ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS', 'Debian']
-          - ansible_facts['distribution_major_version'] in ['22', '24', '12']
+          - ansible_facts['distribution'] in ['Ubuntu', 'Pop!_OS']
+          - ansible_facts['distribution_major_version'] in ['22', '24']
+          - ansible_facts['distribution'] == ('Pop!_OS' if inventory_hostname is search('^popos') else 'Ubuntu')
         fail_msg: "Unsupported distribution: {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_major_version'] }}"
         success_msg: "Distribution is supported: {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_major_version'] }}"
 
@@ -35,6 +36,26 @@
             | list
           }}
         success_msg: "All basic packages are installed"
+
+    - name: Check if thraelar desktop packages are installed
+      ansible.builtin.command: dpkg -s {{ item }}
+      register: thraelar_package_check
+      changed_when: false
+      failed_when: false
+      loop: "{{ thraelar_desktop_packages_ubuntu }}"
+
+    - name: Verify thraelar desktop packages are installed
+      ansible.builtin.assert:
+        that:
+          - (thraelar_package_check.results | map(attribute='rc') | list | max) == 0
+        fail_msg: >-
+          Required thraelar desktop packages are not installed: {{
+            thraelar_package_check.results
+            | selectattr('rc', 'ne', 0)
+            | map(attribute='item')
+            | list
+          }}
+        success_msg: "All thraelar desktop packages are installed"
 
     - name: Verify hostname is set (skip timezone check in molecule)
       assert:

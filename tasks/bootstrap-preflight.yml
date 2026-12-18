@@ -99,7 +99,9 @@
 
 - name: Check root filesystem is backed by a crypt device
   ansible.builtin.shell: >-
-    findmnt -no SOURCE / | grep -q '^/dev/mapper/' && lsblk -o TYPE --noheadings | grep -qx crypt
+    root_source="$(findmnt -no SOURCE /)" &&
+    root_device="${root_source%%[*}" &&
+    lsblk -sno TYPE "$root_device" | grep -qx crypt
   register: thraelar_fact_crypt
   changed_when: false
   failed_when: false
@@ -142,7 +144,7 @@
 
 - name: Check native Omarchy tooling is present
   ansible.builtin.shell: >-
-    command -v omarchy >/dev/null && command -v omarchy-sudo-passwordless >/dev/null
+    test -x /usr/bin/omarchy && test -x /usr/bin/omarchy-sudo-passwordless
   register: thraelar_fact_omarchy_tooling
   changed_when: false
   failed_when: false

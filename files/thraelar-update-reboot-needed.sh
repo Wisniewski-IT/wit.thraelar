@@ -8,8 +8,11 @@ user="${1:?desktop user required}"
 home="${2:?desktop home required}"
 reasons=()
 
-# Signal 1: the running kernel is no longer installed on disk (kernel update).
-if [ ! -e "/usr/lib/modules/$(uname -r)/modules.builtin" ]; then
+# Signal 1: the running kernel's modules.builtin is absent or no longer
+# package-owned on disk (kernel update). This mirrors omarchy-update-restart.
+kernel_modules_path="${OMARCHY_KERNEL_MODULES_PATH:-/usr/lib/modules}"
+kernel_builtin="${kernel_modules_path}/$(uname -r)/modules.builtin"
+if [ ! -e "$kernel_builtin" ] || ! pacman -Qo -- "$kernel_builtin" >/dev/null 2>&1; then
   reasons+=("running-kernel-not-installed")
 fi
 

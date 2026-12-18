@@ -11,7 +11,7 @@
 
 - name: Ensure the aedar .ssh directory exists
   ansible.builtin.file:
-    path: "{{ ansible_facts.getent_passwd['aedar'][5] }}/.ssh"
+    path: "{{ ansible_facts.getent_passwd['aedar'][4] }}/.ssh"
     state: directory
     owner: aedar
     group: aedar

@@ -12,9 +12,15 @@ probe_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 end=$((SECONDS + timeout))
 while [ "$SECONDS" -lt "$end" ]; do
-  if ! "${probe_dir}/thraelar-update-blocking-sessions.sh" "$user" >/dev/null 2>&1; then
+  "${probe_dir}/thraelar-update-blocking-sessions.sh" "$user" >/dev/null 2>&1
+  probe_rc=$?
+  if [ "$probe_rc" -eq 1 ]; then
     echo "idle"
     exit 0
+  fi
+  if [ "$probe_rc" -ne 0 ]; then
+    echo "unknown"
+    exit 2
   fi
   sleep "$interval"
 done

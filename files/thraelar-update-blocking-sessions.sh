@@ -9,6 +9,15 @@ set -u
 user="${1:?desktop user required}"
 blocking=0
 
+if ! command -v loginctl >/dev/null 2>&1; then
+  echo "loginctl unavailable" >&2
+  exit 2
+fi
+if ! sessions_output="$(loginctl list-sessions --no-legend 2>/dev/null)"; then
+  echo "loginctl session listing failed" >&2
+  exit 2
+fi
+
 while read -r session _; do
   [ -n "$session" ] || continue
   name="$(loginctl show-session "$session" -p Name --value 2>/dev/null)"
@@ -25,7 +34,7 @@ while read -r session _; do
   elif [ "$type" = "tty" ] && [ -n "$seat" ] && [ "$remote" = "no" ]; then
     blocking=$((blocking + 1))
   fi
-done < <(loginctl list-sessions --no-legend 2>/dev/null)
+done <<< "$sessions_output"
 
 echo "$blocking"
 [ "$blocking" -gt 0 ] && exit 0
